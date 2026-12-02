@@ -85,6 +85,18 @@
     .upload-text{font-size:12px;color:#666;}
     .upload-text span{color:#e8620a;font-weight:700;}
     .upload-name{margin-top:8px;font-size:12px;color:#e8620a;font-weight:700;display:none;overflow-wrap:anywhere;}
+    .caixas{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+    .caixa{border:1px solid #2a2a2a;border-radius:4px;padding:10px;background:#141414;display:flex;flex-direction:column;}
+    .caixa .upload-area{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px 10px;margin-top:0;}
+    .caixa-tit{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:#e8620a;margin-bottom:8px;}
+    .caixa .upload-icon{font-size:22px;margin-bottom:4px;}
+    .caixa .upload-text{font-size:11px;}
+    .caixa .anexo-item{margin-bottom:8px;}
+    .caixa .anexo-item .nome{font-size:12px;}
+    @media(max-width:760px){.caixas{grid-template-columns:1fr;}}
+    .doc-marcas{display:flex;gap:4px;}
+    .doc-marca{font-size:9px;font-weight:700;letter-spacing:.06em;padding:2px 5px;border-radius:2px;background:#222;color:#3d3d3d;}
+    .doc-marca.on{background:#3a2008;color:#e8620a;}
     .pdf-atual{display:none;margin-top:8px;font-size:12px;color:#777;}
     .anexo-lista{display:flex;flex-direction:column;gap:6px;margin-bottom:10px;}
     .anexo-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #2a2a2a;border-radius:4px;background:#161616;}
@@ -345,15 +357,9 @@
     <div class="field"><label>Telefone</label><input type="text" id="n_telefone" placeholder="Ex: 41 3954-1528"/></div>
   </div>
 
-  <div class="section-label">Documento</div>
-  <div class="anexo-lista" id="n_anexoLista"></div>
-  <div class="upload-area" id="n_uploadArea">
-    <input type="file" id="n_pdfInput" accept=".pdf,application/pdf" onchange="selecionarPDF(this.files[0],'n')"/>
-    <div class="upload-icon">📄</div>
-    <div class="upload-text">Arraste o PDF ou <span>clique para selecionar</span></div>
-    <div class="upload-name" id="n_uploadName"></div>
-  </div>
-  <div class="anexo-aviso">O nome do arquivo vira o nome do documento, e é ele que o cliente vê no botão — ex.: NF39027.pdf vira NF39027.</div>
+  <div class="section-label">Documentos</div>
+  <div class="caixas" id="n_caixas"></div>
+  <div class="anexo-aviso">Uma caixa para cada documento. O nome do arquivo vira o nome que o cliente vê no botão — ex.: NF39027.pdf vira NF39027. Os três aparecem no rastreio.</div>
 
   <div class="section-label">Observações</div>
   <div class="field"><textarea id="n_observacao" placeholder="Observações adicionais..."></textarea></div>
@@ -408,15 +414,9 @@
       <div class="field"><label>Telefone</label><input type="text" id="e_telefone"/></div>
     </div>
 
-    <div class="section-label">Documento</div>
-    <div class="anexo-lista" id="e_anexoLista"></div>
-    <div class="upload-area" id="e_uploadArea">
-      <input type="file" id="e_pdfInput" accept=".pdf,application/pdf" onchange="selecionarPDF(this.files[0],'e')"/>
-      <div class="upload-icon">📄</div>
-      <div class="upload-text">Arraste o PDF ou <span>clique para selecionar</span></div>
-      <div class="upload-name" id="e_uploadName"></div>
-    </div>
-    <div class="anexo-aviso">O nome do arquivo vira o nome do documento, e é ele que o cliente vê no botão. É um por pedido: enviar outro substitui o atual, na hora, sem esperar o botão Salvar.</div>
+    <div class="section-label">Documentos</div>
+    <div class="caixas" id="e_caixas"></div>
+    <div class="anexo-aviso">Uma caixa para cada documento, e o nome do arquivo é o que o cliente vê no botão. Mandar outro na mesma caixa substitui só aquele, na hora, sem esperar o botão Salvar.</div>
 
     <div class="section-label">Observações</div>
     <div class="field"><textarea id="e_observacao"></textarea></div>
@@ -670,80 +670,114 @@ function dadosDoForm(prefix) {
   return d;
 }
 
-// ── ANEXO ─────────────────────────────────────────────
-// É UM documento por pedido: o CRM enquanto a NF não sai, e a NF no lugar
-// dele depois. O nome digitado é o que aparece no botão da tela do
-// cliente, por isso o padrão NF/CRM é obrigatório.
+// ── DOCUMENTOS ────────────────────────────────────────
+// São TRÊS caixas por pedido: CRM, NF e formulário. Cada caixa guarda um
+// documento; mandar outro na mesma caixa substitui só aquele, e as outras
+// duas continuam onde estavam. Os três aparecem na tela do cliente.
 //
-// No cadastro de um pedido novo o anexo fica na fila e sobe depois que o
-// pedido existe (antes disso não há a quem ligá-lo). Na edição, o pedido
-// já existe: anexar, substituir e remover valem na hora.
-let anexosFila = [];      // formulário Novo: no máximo um {nome, file}
+// O nome do arquivo é o que o cliente vê no botão, então nada de prefixo
+// inventado aqui: o arquivo chega com o nome que tem.
+//
+// No cadastro de um pedido novo os arquivos ficam na fila e sobem depois
+// que o pedido existe (antes disso não há a quem ligá-los). Na edição, o
+// pedido já existe: anexar, substituir e remover valem na hora.
+const CAIXAS = [
+  {tipo:'CRM',        titulo:'CRM',        kinds:['pdf'],       aceita:'.pdf,application/pdf',
+   icone:'📄', comoE:'PDF'},
+  {tipo:'NF',         titulo:'NF',         kinds:['pdf'],       aceita:'.pdf,application/pdf',
+   icone:'📄', comoE:'PDF'},
+  {tipo:'FORMULARIO', titulo:'Formulário', kinds:['jpg','png'], aceita:'.jpg,.jpeg,.png,image/jpeg,image/png',
+   icone:'🖼️', comoE:'JPG ou PNG'},
+];
+const caixaDe = tipo => CAIXAS.find(c => c.tipo === tipo);
+
+let anexosFila = {};      // formulário Novo: {tipo: {nome, file, kind}}
 let anexosEdicao = [];    // formulário Editar: linhas da tabela
+const anexoDoTipo = tipo => anexosEdicao.find(a => a.tipo === tipo);
+
+// Pelo tipo que o navegador informa quando sabe, pela extensão quando não
+// sabe. Foto de iPhone chega como HEIC e cai fora dos dois: o Chrome e o
+// Windows não abrem HEIC, e quem descobriria isso seria o cliente.
+function formatoDoArquivo(file) {
+  const nome = (file.name || '').toLowerCase();
+  if (file.type === 'application/pdf' || /\.pdf$/.test(nome)) return 'pdf';
+  if (file.type === 'image/jpeg'      || /\.jpe?g$/.test(nome)) return 'jpg';
+  if (file.type === 'image/png'       || /\.png$/.test(nome))  return 'png';
+  return '';
+}
 
 // O nome do documento é o nome do próprio arquivo, sem a extensão. O "(1)"
 // que o navegador acrescenta em download repetido não deve virar nome.
 // Qualquer nome serve; só precisa sobrar alguma coisa e caber no banco.
 function nomeDeAnexo(file) {
   const bruto = file.name
-    .replace(/\.pdf$/i, '')
+    .replace(/\.(pdf|jpe?g|png)$/i, '')
     .replace(/\s*\(\d+\)$/, '')
     .trim().replace(/\s+/g, ' ');
   return (bruto || 'Documento').slice(0, 40);
 }
 
-function selecionarPDF(file, prefix) {
+function selecionarArquivo(file, prefix, tipo) {
   if (!file) return;
-  const ehPDF = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-  if (!ehPDF) { limparPDF(prefix); return showToast('Selecione um arquivo PDF', 'err'); }
-  if (file.size > PDF_MAX) { limparPDF(prefix); return showToast('PDF maior que 10 MB', 'err'); }
+  const caixa = caixaDe(tipo);
+  const kind = formatoDoArquivo(file);
+  if (!caixa.kinds.includes(kind)) {
+    limparEntrada(prefix, tipo);
+    const extra = caixa.kinds.includes('jpg') && /\.heic$/i.test(file.name || '')
+      ? ' Foto de iPhone vem em HEIC: abra no Fotos do Windows e salve como JPG.' : '';
+    return showToast(caixa.titulo + ' tem que ser ' + caixa.comoE + '.' + extra, 'err');
+  }
+  if (file.size > PDF_MAX) { limparEntrada(prefix, tipo); return showToast('Arquivo maior que 10 MB', 'err'); }
 
   const nome = nomeDeAnexo(file);
-  if (!nome) { limparPDF(prefix); return; }
+  if (!nome) { limparEntrada(prefix, tipo); return; }
 
   if (prefix === 'n') {
-    anexosFila = [{nome, file}];   // um só: o novo toma o lugar do anterior
-    limparCamposAnexo('n');
-    renderAnexos('n');
+    anexosFila[tipo] = {nome, file, kind};
+    renderCaixas('n');
     showToast('📎 ' + nome + ' entra na fila; sobe ao salvar o pedido', 'ok');
   } else {
-    const atual = anexosEdicao[0];
-    if (atual && !confirm(`Este pedido já tem ${atual.nome}.\n\nSubstituir por ${nome}?`)) {
-      return limparPDF('e');
+    const atual = anexoDoTipo(tipo);
+    if (atual && !confirm('A caixa ' + caixa.titulo + ' já tem ' + atual.nome + '.\n\nSubstituir por ' + nome + '?')) {
+      return limparEntrada('e', tipo);
     }
-    anexarAgora(nome, file);
+    anexarAgora(nome, file, kind, tipo);
   }
 }
 
-function limparCamposAnexo(prefix) {
-  limparPDF(prefix);
+function limparEntrada(prefix, tipo) {
+  const campo = $(prefix + '_arq_' + tipo);
+  if (campo) campo.value = '';
 }
 
-// Edição: sobe o arquivo, grava a linha e tira o documento anterior.
-// O novo entra primeiro: se algo falhar no meio, o pedido fica com o
-// documento antigo em vez de ficar sem nenhum.
-async function anexarAgora(nome, file) {
-  if (!pedidoEdicao) { limparPDF('e'); return showToast('Carregue um pedido primeiro', 'err'); }
-  const anteriores = anexosEdicao.slice();
+function limparCamposAnexo(prefix) {
+  CAIXAS.forEach(c => limparEntrada(prefix, c.tipo));
+}
+
+// Edição: sobe o arquivo e grava a linha com "upsert", que troca o
+// conteúdo da caixa em vez de abrir uma segunda. O arquivo antigo só sai
+// do bucket depois que o novo já está gravado — se algo falhar no meio, o
+// pedido fica com o documento antigo em vez de ficar sem nenhum.
+async function anexarAgora(nome, file, kind, tipo) {
+  if (!pedidoEdicao) { limparEntrada('e', tipo); return showToast('Carregue um pedido primeiro', 'err'); }
+  const anterior = anexoDoTipo(tipo);
   let caminho = '';
   try {
-    caminho = await enviarPDF(file);
+    caminho = await enviarArquivo(file, kind);
     const { error } = await sb.from(TABELA_ANEXOS)
-      .insert({pedido_id: pedidoEdicao.id, nome, arquivo: caminho, publico: true});
+      .upsert({pedido_id: pedidoEdicao.id, tipo: tipo, nome: nome, arquivo: caminho, link: '', publico: true},
+              {onConflict: 'pedido_id,tipo'});
     if (error) throw error;
 
-    for (const velho of anteriores) {
-      const { error: e2 } = await sb.from(TABELA_ANEXOS).delete().eq('id', velho.id);
-      if (!e2) await apagarPDF(velho.arquivo);
-    }
+    if (anterior && anterior.arquivo && anterior.arquivo !== caminho) await apagarArquivo(anterior.arquivo);
 
-    limparCamposAnexo('e');
+    limparEntrada('e', tipo);
     await carregarAnexos(pedidoEdicao.id);
-    await atualizarColunaNF();
-    showToast('📎 ' + nome + (anteriores.length ? ' substituiu o anterior!' : ' anexado!'), 'ok');
+    await atualizarDocsDaTabela();
+    showToast('📎 ' + nome + (anterior ? ' substituiu o anterior!' : ' anexado!'), 'ok');
   } catch (e) {
-    await apagarPDF(caminho);
-    limparPDF('e');
+    await apagarArquivo(caminho);
+    limparEntrada('e', tipo);
     showToast('❌ ' + erroMsg(e), 'err');
   }
 }
@@ -752,7 +786,7 @@ async function carregarAnexos(pedidoId) {
   const { data, error } = await sb.from(TABELA_ANEXOS)
     .select('*').eq('pedido_id', pedidoId).order('criado_em');
   anexosEdicao = error ? [] : data;
-  renderAnexos('e');
+  renderCaixas('e');
 }
 
 function linkDeAnexo(a) {
@@ -761,48 +795,71 @@ function linkDeAnexo(a) {
   return '';
 }
 
-function renderAnexos(prefix) {
-  const alvo = $(prefix + '_anexoLista');
-  const lista = prefix === 'n' ? anexosFila : anexosEdicao;
+// As três caixas, lado a lado. Cada uma mostra o documento que tem e
+// continua aceitando arquivo — é assim que se substitui.
+function renderCaixas(prefix) {
+  const alvo = $(prefix + '_caixas');
+  if (!alvo) return;
   alvo.innerHTML = '';
-  if (!lista.length) {
-    alvo.appendChild(el('div', 'anexo-vazio', 'Nenhum documento anexado.'));
-    return;
-  }
-  lista.forEach((a, i) => {
-    const item = el('div', 'anexo-item');
-    item.appendChild(el('span', 'nome', a.nome));
-    if (prefix === 'n') {
-      item.appendChild(el('span', 'marca', 'na fila'));
-    } else {
-      const url = linkDeAnexo(a);
-      if (url) {
-        const link = el('a', 'abrir', 'abrir');
-        link.href = url; link.target = '_blank'; link.rel = 'noopener';
-        item.appendChild(link);
+  CAIXAS.forEach(c => {
+    const box = el('div', 'caixa');
+    box.appendChild(el('div', 'caixa-tit', c.titulo));
+
+    const atual = prefix === 'n' ? anexosFila[c.tipo] : anexoDoTipo(c.tipo);
+    if (atual) {
+      const item = el('div', 'anexo-item');
+      item.appendChild(el('span', 'nome', atual.nome));
+      if (prefix === 'n') {
+        item.appendChild(el('span', 'marca', 'na fila'));
+      } else {
+        const url = linkDeAnexo(atual);
+        if (url) {
+          const link = el('a', 'abrir', 'abrir');
+          link.href = url; link.target = '_blank'; link.rel = 'noopener';
+          item.appendChild(link);
+        }
       }
+      const tirar = el('button', 'tirar', '✕');
+      tirar.title = 'Remover documento';
+      tirar.onclick = () => prefix === 'n' ? tirarDaFila(c.tipo) : removerAnexo(atual);
+      item.appendChild(tirar);
+      box.appendChild(item);
     }
-    const tirar = el('button', 'tirar', '✕');
-    tirar.title = 'Remover documento';
-    tirar.onclick = () => prefix === 'n' ? tirarDaFila(i) : removerAnexo(a);
-    item.appendChild(tirar);
-    alvo.appendChild(item);
+
+    const area = el('div', 'upload-area');
+    const campo = document.createElement('input');
+    campo.type = 'file';
+    campo.id = prefix + '_arq_' + c.tipo;
+    campo.accept = c.aceita;
+    campo.addEventListener('change', () => selecionarArquivo(campo.files[0], prefix, c.tipo));
+    area.appendChild(campo);
+    area.appendChild(el('div', 'upload-icon', c.icone));
+    area.appendChild(el('div', 'upload-text', (atual ? 'Trocar · ' : 'Arraste o ') + c.comoE));
+    area.addEventListener('dragover', e => { e.preventDefault(); area.classList.add('drag'); });
+    area.addEventListener('dragleave', () => area.classList.remove('drag'));
+    area.addEventListener('drop', e => {
+      e.preventDefault(); area.classList.remove('drag');
+      selecionarArquivo(e.dataTransfer.files[0], prefix, c.tipo);
+    });
+    box.appendChild(area);
+
+    alvo.appendChild(box);
   });
 }
 
-function tirarDaFila(i) {
-  anexosFila.splice(i, 1);
-  renderAnexos('n');
+function tirarDaFila(tipo) {
+  delete anexosFila[tipo];
+  renderCaixas('n');
 }
 
 async function removerAnexo(a) {
-  if (!confirm(`Remover o documento ${a.nome}?`)) return;
+  if (!confirm('Remover o documento ' + a.nome + '?')) return;
   try {
     const { error } = await sb.from(TABELA_ANEXOS).delete().eq('id', a.id);
     if (error) throw error;
-    await apagarPDF(a.arquivo);
+    await apagarArquivo(a.arquivo);
     await carregarAnexos(a.pedido_id);
-    await atualizarColunaNF();
+    await atualizarDocsDaTabela();
     showToast('🗑 Documento removido', 'ok');
   } catch (e) {
     showToast('❌ ' + erroMsg(e), 'err');
@@ -811,47 +868,33 @@ async function removerAnexo(a) {
 
 // Cadastro novo: só agora o pedido tem id, então a fila sobe aqui.
 async function subirAnexosDaFila(pedidoId) {
-  for (const a of anexosFila) {
-    const caminho = await enviarPDF(a.file);
+  for (const c of CAIXAS) {
+    const a = anexosFila[c.tipo];
+    if (!a) continue;
+    const caminho = await enviarArquivo(a.file, a.kind);
     const { error } = await sb.from(TABELA_ANEXOS)
-      .insert({pedido_id: pedidoId, nome: a.nome, arquivo: caminho, publico: true});
-    if (error) { await apagarPDF(caminho); throw error; }
+      .insert({pedido_id: pedidoId, tipo: c.tipo, nome: a.nome, arquivo: caminho, publico: true});
+    if (error) { await apagarArquivo(caminho); throw error; }
   }
 }
 
-function limparPDF(prefix) {
-  $(prefix + '_pdfInput').value = '';
-  const nameEl = $(prefix + '_uploadName');
-  nameEl.textContent = '';
-  nameEl.style.display = 'none';
-}
-
-['n','e'].forEach(prefix => {
-  const area = $(prefix + '_uploadArea');
-  area.addEventListener('dragover', e => { e.preventDefault(); area.classList.add('drag'); });
-  area.addEventListener('dragleave', () => area.classList.remove('drag'));
-  area.addEventListener('drop', e => {
-    e.preventDefault(); area.classList.remove('drag');
-    selecionarPDF(e.dataTransfer.files[0], prefix);
-  });
-});
-
 // O nome do arquivo é sorteado: o bucket abre por link, então o link não
 // pode ser adivinhável a partir do número do pedido ou da NF.
-function nomeAleatorio() {
+function nomeAleatorio(ext) {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
-  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('') + '.pdf';
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('') + '.' + ext;
 }
-async function enviarPDF(file) {
-  const caminho = nomeAleatorio();
-  const { error } = await sb.storage.from(BUCKET).upload(caminho, file, {contentType:'application/pdf', upsert:false});
+const MIME = {pdf:'application/pdf', jpg:'image/jpeg', png:'image/png'};
+async function enviarArquivo(file, kind) {
+  const caminho = nomeAleatorio(kind);
+  const { error } = await sb.storage.from(BUCKET).upload(caminho, file, {contentType: MIME[kind], upsert:false});
   if (error) throw error;
   return caminho;
 }
-// Limpeza de arquivo que ficou sem dono. Se falhar, sobra um PDF órfão no
-// bucket, o que não atrapalha ninguém — por isso o erro não sobe.
-async function apagarPDF(caminho) {
+// Limpeza de arquivo que ficou sem dono. Se falhar, sobra um arquivo órfão
+// no bucket, o que não atrapalha ninguém — por isso o erro não sobe.
+async function apagarArquivo(caminho) {
   if (!caminho) return;
   try { await sb.storage.from(BUCKET).remove([caminho]); } catch (e) {}
 }
@@ -904,7 +947,7 @@ async function salvarNovo() {
     showToast('✅ Pedido salvo com sucesso!','ok');
     limparNovo();
   } catch (e) {
-    await apagarPDF(caminho);
+    await apagarArquivo(caminho);
     showToast('❌ ' + erroMsg(e),'err');
   } finally {
     btn.disabled = false; btn.innerHTML = '💾 Salvar Pedido';
@@ -925,22 +968,25 @@ async function buscarTodos() {
   return tudo;
 }
 
-// Nome do documento de cada pedido, para a coluna NF da tabela. Os anexos
-// moram em outra tabela, então vêm numa consulta à parte e são casados
-// pelo id do pedido.
-let nomePorPedido = {};
+// Os documentos de cada pedido, para as colunas e os cartões da tabela.
+// Moram em outra tabela, então vêm numa consulta à parte e são casados
+// pelo id do pedido: {id do pedido: {CRM: nome, NF: nome, ...}}.
+let docsPorPedido = {};
 
 async function carregarNomesDeAnexos() {
-  const { data, error } = await sb.from(TABELA_ANEXOS).select('pedido_id,nome,criado_em').order('criado_em');
-  nomePorPedido = {};
-  if (!error) data.forEach(a => { nomePorPedido[a.pedido_id] = a.nome; });
+  const { data, error } = await sb.from(TABELA_ANEXOS).select('pedido_id,nome,tipo,criado_em').order('criado_em');
+  docsPorPedido = {};
+  if (!error) data.forEach(a => {
+    (docsPorPedido[a.pedido_id] = docsPorPedido[a.pedido_id] || {})[a.tipo] = a.nome;
+  });
 }
 
-const anexoDe = p => nomePorPedido[p.id] || '';
+const docDe = (p, tipo) => (docsPorPedido[p.id] || {})[tipo] || '';
+const docsDe = p => CAIXAS.map(c => docDe(p, c.tipo)).filter(Boolean);
 
-// Anexar, substituir ou remover muda a coluna NF da tabela que está na
-// tela — sem isso ela só se corrigiria no próximo carregamento.
-async function atualizarColunaNF() {
+// Anexar, substituir ou remover muda as colunas da tabela que está na
+// tela — sem isso elas só se corrigiriam no próximo carregamento.
+async function atualizarDocsDaTabela() {
   await carregarNomesDeAnexos();
   if ($('e_tabelaWrap').style.display !== 'none') filtrarTabela();
 }
@@ -960,7 +1006,7 @@ async function carregarTabela() {
 
 function textoDeBusca(p) {
   return norm([fmtDia(p.criado_em), p.numero, p.cliente, p.descricao, p.status, fmtData(p.previsao),
-               anexoDe(p), p.nota_fiscal,
+               docsDe(p).join(' '), p.nota_fiscal,
                p.recebido_por, p.transportadora, p.motorista, p.telefone, p.observacao,
                p.rota, fmtData(p.embarque_previsto)].join(' '));
 }
@@ -978,7 +1024,8 @@ const COLUNAS = [
   {id:'previsao',   titulo:'Previsão',   data:true, valor:p => fmtData(p.previsao),   chave:p => Date.parse(p.previsao) || 0},
   {id:'embarque',   titulo:'Embarque',   data:true, valor:p => fmtData(p.embarque_previsto), chave:p => Date.parse(p.embarque_previsto) || 0},
   {id:'rota',       titulo:'Rota',                  valor:p => p.rota || '',          chave:p => p.rota || ''},
-  {id:'nf',         titulo:'NF',                    valor:p => anexoDe(p),            chave:p => anexoDe(p)},
+  {id:'nf',         titulo:'NF',                    valor:p => docDe(p,'NF'),         chave:p => docDe(p,'NF')},
+  {id:'docs',       titulo:'Docs',                  valor:p => rotuloDocs(p),         chave:p => rotuloDocs(p)},
 ];
 let filtrosCol = {};    // id da coluna -> Set dos valores que ficam à mostra
 let ordenacao  = null;  // {col, dir}; null = ordem de lançamento, mais novo primeiro
@@ -1126,7 +1173,7 @@ async function carregarPedido() {
   // acha pelo número do pedido, pelo nome do documento, ou pela NF dos
   // registros antigos, que ainda guardam esse número
   const exatos = todosOsPedidos.filter(p =>
-    norm(p.numero) === b || norm(anexoDe(p)) === b || norm(p.nota_fiscal) === b);
+    norm(p.numero) === b || docsDe(p).some(n => norm(n) === b) || norm(p.nota_fiscal) === b);
   if (exatos.length === 1) return selecionarPedido(exatos[0].id);
   if (exatos.length > 1) return showToast(`${exatos.length} entregas com esse número — escolha na tabela`,'info');
   showToast('Pedido não encontrado — veja os resultados na tabela','info');
@@ -1162,12 +1209,13 @@ function ajustarJanela() {
 
 const CARTOES = [
   {id:'total',      titulo:'Total de pedidos',   teste: () => true},
-  {id:'comnf',      titulo:'Com NF',             teste: p => emAberto(p) && anexoDe(p) !== ''},
-  {id:'semnf',      titulo:'Sem NF',             teste: p => emAberto(p) && anexoDe(p) === ''},
+  {id:'comnf',      titulo:'Com NF',             teste: p => emAberto(p) && docDe(p,'NF') !== ''},
+  {id:'semnf',      titulo:'Sem NF',             teste: p => emAberto(p) && docDe(p,'NF') === ''},
+  {id:'semcrm',     titulo:'Sem CRM',            teste: p => emAberto(p) && docDe(p,'CRM') === ''},
   {id:'entreguesemnf', titulo:'Entregue sem NF', cls:'proximo',
-                    teste: p => p.status === 'ENTREGUE' && anexoDe(p) === ''},
+                    teste: p => p.status === 'ENTREGUE' && docDe(p,'NF') === ''},
   {id:'entreguecomnf', titulo:'Entregue com NF',
-                    teste: p => p.status === 'ENTREGUE' && anexoDe(p) !== ''},
+                    teste: p => p.status === 'ENTREGUE' && docDe(p,'NF') !== ''},
   {id:'proximos',   titulo:'Previsão em 5 dias', cls:'proximo',
                     teste: p => emAberto(p) && !!p.previsao && p.previsao >= janela.hoje && p.previsao <= janela.limite},
   {id:'atrasados',  titulo:'Atrasados',          cls:'atrasado',
@@ -1209,6 +1257,18 @@ function renderInfo(qtd) {
   }
 }
 
+// Três marcas por linha, acesas conforme o que o pedido tem anexado.
+const MARCAS = [{tipo:'CRM', curto:'CRM'}, {tipo:'NF', curto:'NF'}, {tipo:'FORMULARIO', curto:'FORM'}];
+const rotuloDocs = p => MARCAS.filter(m => docDe(p, m.tipo)).map(m => m.curto).join(' · ');
+
+function celulaDocs(p) {
+  const td = el('td');
+  const box = el('div', 'doc-marcas');
+  MARCAS.forEach(m => box.appendChild(el('span', 'doc-marca' + (docDe(p, m.tipo) ? ' on' : ''), m.curto)));
+  td.appendChild(box);
+  return td;
+}
+
 function renderTabela(rows) {
   const tbody = $('e_tabelaBody');
   tbody.innerHTML = '';
@@ -1233,7 +1293,8 @@ function renderTabela(rows) {
     tr.appendChild(el('td', '', fmtData(p.previsao)));
     tr.appendChild(el('td', '', fmtData(p.embarque_previsto)));
     tr.appendChild(el('td', '', p.rota));
-    tr.appendChild(el('td', '', anexoDe(p)));
+    tr.appendChild(el('td', '', docDe(p,'NF')));
+    tr.appendChild(celulaDocs(p));
     const tdBtn = el('td');
     tdBtn.appendChild(el('button', 'btn-editar-linha', '✏️ Editar'));
     tr.appendChild(tdBtn);
@@ -1275,7 +1336,7 @@ function preencherFormEdicao(p) {
   // PDF escolhido para outro pedido não pode vir junto para este.
   limparCamposAnexo('e');
   anexosEdicao = [];
-  renderAnexos('e');
+  renderCaixas('e');
   carregarAnexos(p.id);
 }
 
@@ -1320,9 +1381,9 @@ function limparNovo() {
   $('n_previsao').value = '';
   $('n_embarque_previsto').value = '';
   $('n_lancamento').value = hojeCampo();
-  anexosFila = [];
+  anexosFila = {};
   limparCamposAnexo('n');
-  renderAnexos('n');
+  renderCaixas('n');
   montarStatusGrid('n_statusGrid', 'n', null);
 }
 
@@ -1331,7 +1392,7 @@ function limparEdicao() {
   $('e_form').style.display = 'none';
   limparCamposAnexo('e');
   anexosEdicao = [];
-  renderAnexos('e');
+  renderCaixas('e');
   pedidoEdicao = null;
   document.querySelectorAll('#e_tabelaBody tr.selecionada').forEach(tr => tr.classList.remove('selecionada'));
 }
@@ -1429,8 +1490,8 @@ async function confirmarExclusao() {
     const { data, error } = await sb.from(TABELA).delete().eq('id', pedidoEdicao.id).select('nf_arquivo');
     if (error) throw error;
     if (data.length) {
-      await apagarPDF(data[0].nf_arquivo);
-      for (const arq of arquivos) await apagarPDF(arq);
+      await apagarArquivo(data[0].nf_arquivo);
+      for (const arq of arquivos) await apagarArquivo(arq);
     }
     showToast(data.length ? '✅ Pedido excluído com sucesso!' : 'Este pedido já tinha sido excluído', data.length ? 'ok' : 'info');
     limparEdicao();
