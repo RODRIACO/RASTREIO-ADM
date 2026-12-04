@@ -327,7 +327,7 @@
 
   <div class="section-label">Identificação</div>
   <div class="grid">
-    <div class="field"><label>Número do Pedido *</label><input type="text" id="n_numero" maxlength="40" placeholder="Ex: 31756"/></div>
+    <div class="field"><label>Número do Pedido *</label><input type="text" id="n_numero" maxlength="40" placeholder="Ex: 31756" onblur="conferirNumero()"/></div>
     <div class="field"><label>Cliente *</label><input type="text" id="n_cliente" placeholder="Ex: SDX ORIGEM"/></div>
   </div>
   <div class="grid" style="margin-top:11px;">
@@ -591,11 +591,11 @@ function instanteNoDia(dia, horaDe){
 }
 
 // ── Abas ─────────────────────────────────────────────
-function trocarAba(aba) {
+function trocarAba(aba, semCarregar) {
   document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', (aba==='novo'&&i===0)||(aba==='editar'&&i===1)));
   $('pageNovo').classList.toggle('active', aba==='novo');
   $('pageEditar').classList.toggle('active', aba==='editar');
-  if (aba === 'editar') carregarTabela();
+  if (aba === 'editar' && !semCarregar) carregarTabela();
 }
 
 // ── Monta grade de etapas ─────────────────────────────
@@ -912,6 +912,51 @@ function ocupado(btn, texto) {
   btn.innerHTML = '<span class="spinner"></span>' + texto;
 }
 
+// ── PEDIDO JÁ CADASTRADO ───────────────────────
+// Um número de pedido é de um pedido só. Quem digita um número que já
+// existe quer o pedido que existe, não um segundo igual — então a tela
+// leva para a edição dele em vez de deixar cadastrar outro.
+//
+// Cancelado não conta: pedido cancelado que voltar pode ser lançado de
+// novo com o mesmo número. Quem impede de verdade é o índice único do
+// banco, que segue essa mesma regra; o que está aqui é para a pessoa cair
+// no pedido certo em vez de levar um erro do banco com a tela preenchida.
+//
+// Status vazio conta como vivo — por isso o filtro é aqui e não na
+// consulta: no banco, "diferente de CANCELADO" deixaria o nulo de fora.
+async function pedidoComNumero(numero) {
+  const padrao = String(numero).trim().replace(/[\\%_]/g, '\\$&');
+  if (!padrao) return null;
+  const { data, error } = await sb.from(TABELA).select('id,status').ilike('numero', padrao);
+  if (error) throw error;
+  const vivo = data.find(p => p.status !== 'CANCELADO');
+  return vivo ? vivo.id : null;
+}
+
+async function irParaEdicao(id, numero) {
+  $('e_busca').value  = numero;
+  $('e_filtro').value = numero;
+  trocarAba('editar', true);
+  if (!(await carregarTabela())) return;
+  selecionarPedido(id);
+  showToast('Pedido ' + numero + ' já cadastrado — abri para edição', 'info');
+}
+
+// Ao sair do campo, para não preencher a tela inteira à toa. Sem rede a
+// conferência falha calada: na hora de salvar ela acontece de novo, e
+// atrás dela está o índice único.
+let conferindoNumero = false;
+async function conferirNumero() {
+  const numero = $('n_numero').value.trim();
+  if (!numero || conferindoNumero) return;
+  conferindoNumero = true;
+  try {
+    const achado = await pedidoComNumero(numero);
+    if (achado) await irParaEdicao(achado, numero);
+  } catch (e) {
+  } finally { conferindoNumero = false; }
+}
+
 // ── SALVAR NOVO ───────────────────────────────────────
 async function salvarNovo() {
   const dados = dadosDoForm('n');
@@ -927,16 +972,10 @@ async function salvarNovo() {
   ocupado(btn, 'Salvando...');
   let caminho = '';
   try {
-    // A mesma ordem pode ter várias entregas, então número repetido é permitido
-    // — mas nunca calado, para não entrar duplicado por engano.
-    const padrao = dados.numero.replace(/[\\%_]/g, '\\$&');
-    const { data: iguais, error: e0 } = await sb.from(TABELA).select('cliente,status').ilike('numero', padrao);
-    if (e0) throw e0;
-    if (iguais.length) {
-      const lista = iguais.slice(0, 5).map(p => '• ' + (p.cliente || '(sem cliente)') + ' — ' + (p.status || 'sem etapa')).join('\n');
-      const ok = confirm(`Já existe${iguais.length > 1 ? 'm ' + iguais.length + ' entregas' : ' 1 entrega'} com o número ${dados.numero}:\n\n${lista}\n\nCadastrar como OUTRA entrega do mesmo pedido?`);
-      if (!ok) return;
-    }
+    // Última barreira antes do banco: se o pedido já existe, ninguém
+    // cadastra um segundo — vai para a edição do que existe.
+    const achado = await pedidoComNumero(dados.numero);
+    if (achado) { await irParaEdicao(achado, dados.numero); return; }
 
     const registro = {...dados, ...etapas};
     // Lançado hoje: o relógio do banco marca a hora. Só vai data quando é retroativa.
@@ -1349,6 +1388,13 @@ async function salvarEdicao() {
   if (!etapas) return;
   const lanc = $('e_lancamento').value;
   if (lanc > hojeCampo()) return showToast('A data de lançamento não pode ser no futuro','err');
+  // Trocar o número por um que já existe criaria a duplicata pela porta
+  // dos fundos. O banco recusaria; aqui a recusa sai em português.
+  if (norm(dados.numero) !== norm(pedidoEdicao.numero || '')) {
+    const achado = await pedidoComNumero(dados.numero);
+    if (achado && achado !== pedidoEdicao.id)
+      return showToast('Já existe um pedido com o número ' + dados.numero, 'err');
+  }
 
   const btn = $('e_btnSalvar');
   ocupado(btn, 'Salvando...');
